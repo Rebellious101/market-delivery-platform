@@ -103,6 +103,60 @@ UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads")
 ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "webp", "gif"}
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
+
+def save_optimized_image(file_storage, extension: str, max_dimension: int = 1200, quality: int = 85):
+    """
+    Yüklenen görseli kalite kaybı olmadan optimize ederek kaydeder.
+    - EXIF yönünü düzeltir ve gereksiz metadata'yı temizler.
+    - Yalnızca max_dimension sınırını aşan görselleri LANCZOS ile orantılı küçültür.
+    - GIF hariç tüm görselleri WebP (quality=85, method=6) formatında kaydeder;
+      optimize dosya orijinalden küçük değilse veya Pillow kurulu değilse orijinali korur.
+    """
+    ext = (extension or "").lower().lstrip(".")
+    base_name = uuid4().hex
+
+    raw_bytes = file_storage.read()
+    if ext == "gif":
+        filename = f"{base_name}.gif"
+        file_path = os.path.join(UPLOAD_FOLDER, filename)
+        with open(file_path, "wb") as f:
+            f.write(raw_bytes)
+        return filename, file_path
+
+    try:
+        from io import BytesIO
+        from PIL import Image, ImageOps
+
+        with Image.open(BytesIO(raw_bytes)) as img:
+            img = ImageOps.exif_transpose(img)
+            has_alpha = (
+                img.mode in ("RGBA", "LA")
+                or (img.mode == "P" and "transparency" in img.info)
+            )
+            img = img.convert("RGBA" if has_alpha else "RGB")
+
+            if max(img.size) > max_dimension:
+                img.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
+
+            out = BytesIO()
+            img.save(out, format="WEBP", quality=quality, method=6)
+            optimized_bytes = out.getvalue()
+
+        if optimized_bytes and len(optimized_bytes) < len(raw_bytes):
+            filename = f"{base_name}.webp"
+            file_path = os.path.join(UPLOAD_FOLDER, filename)
+            with open(file_path, "wb") as f:
+                f.write(optimized_bytes)
+            return filename, file_path
+    except Exception:
+        pass
+
+    filename = f"{base_name}.{ext or 'jpg'}"
+    file_path = os.path.join(UPLOAD_FOLDER, filename)
+    with open(file_path, "wb") as f:
+        f.write(raw_bytes)
+    return filename, file_path
+
 # ---------------------------------------------------------------------------
 # 1. MySQL Bağlantı Havuzu (Thread-Safe Connection Pool)
 # ---------------------------------------------------------------------------
@@ -1923,9 +1977,7 @@ def admin_products():
                 cursor.close()
                 return redirect(url_for("admin_products"))
 
-            filename = f"{uuid4().hex}.{extension}"
-            file_path = os.path.join(UPLOAD_FOLDER, filename)
-            image.save(file_path)
+            filename, file_path = save_optimized_image(image, extension, max_dimension=1200)
 
             try:
                 cursor.execute(
@@ -2030,9 +2082,9 @@ def admin_edit_product(product_id: int):
                     cursor.close()
                     flash("Geçersiz görsel formatı.", "error")
                     return redirect(url_for("admin_edit_product", product_id=product_id))
-                image_filename = f"{uuid4().hex}.{extension}"
-                new_image_path = os.path.join(UPLOAD_FOLDER, image_filename)
-                image.save(new_image_path)
+                image_filename, new_image_path = save_optimized_image(
+                    image, extension, max_dimension=1200
+                )
 
             try:
                 cursor.execute(
@@ -3255,9 +3307,9 @@ def admin_campaigns():
                     flash("Sadece JPG, JPEG, PNG, WEBP veya GIF görselleri yükleyebilirsiniz.", "error")
                     cursor.close()
                     return redirect(url_for("admin_campaigns"))
-                filename = f"{uuid4().hex}.{extension}"
-                file_path = os.path.join(UPLOAD_FOLDER, filename)
-                image.save(file_path)
+                filename, file_path = save_optimized_image(
+                    image, extension, max_dimension=1600
+                )
 
             try:
                 cursor.execute(
@@ -3332,9 +3384,9 @@ def admin_edit_campaign(campaign_id: int):
                     cursor.close()
                     flash("Geçersiz görsel formatı.", "error")
                     return redirect(url_for("admin_edit_campaign", campaign_id=campaign_id))
-                image_filename = f"{uuid4().hex}.{extension}"
-                new_image_path = os.path.join(UPLOAD_FOLDER, image_filename)
-                image.save(new_image_path)
+                image_filename, new_image_path = save_optimized_image(
+                    image, extension, max_dimension=1200
+                )
 
             try:
                 cursor.execute(
