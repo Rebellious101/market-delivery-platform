@@ -104,21 +104,11 @@ ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "webp", "gif"}
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 
-def save_optimized_image(
-    file_storage,
-    extension: str,
-    max_dimension: int = 1200,
-    quality: int = 85,
-    square_canvas: bool = False,
-):
+def save_optimized_image(file_storage, extension: str, quality: int = 85):
     """
-    Yüklenen görseli kalite kaybı olmadan optimize ederek kaydeder.
-    - EXIF yönünü düzeltir ve gereksiz metadata'yı temizler.
-    - square_canvas=True ise (ürün görselleri): kenarlardaki gereksiz beyaz/şeffaf
-      boşlukları sıkıca kırpar (auto-trim) ve yapay boşluk eklemeden WebP kaydeder;
-      böylece mobil uygulamadaki BoxFit.contain ürünü kartta tam boy gösterir.
-    - square_canvas=False ise (kampanya bannerları): yalnızca max_dimension sınırını
-      aşan görselleri orantılı küçültür ve daha küçükse WebP kaydeder.
+    Yüklenen görselin piksel boyutunu ve kadrajını HİÇ değiştirmeden
+    yalnızca dosya boyutunu azaltır (EXIF yön düzeltme + WebP sıkıştırma).
+    GIF dosyalarını ve sıkıştırıldığında küçülmeyen görselleri orijinal hâliyle kaydeder.
     """
     ext = (extension or "").lower().lstrip(".")
     base_name = uuid4().hex
@@ -133,7 +123,7 @@ def save_optimized_image(
 
     try:
         from io import BytesIO
-        from PIL import Image, ImageChops, ImageOps
+        from PIL import Image, ImageOps
 
         with Image.open(BytesIO(raw_bytes)) as img:
             img = ImageOps.exif_transpose(img)
@@ -141,52 +131,18 @@ def save_optimized_image(
                 img.mode in ("RGBA", "LA")
                 or (img.mode == "P" and "transparency" in img.info)
             )
+            img = img.convert("RGBA" if has_alpha else "RGB")
 
-            if square_canvas:
-                if has_alpha:
-                    rgba = img.convert("RGBA")
-                    white_base = Image.new("RGB", rgba.size, (255, 255, 255))
-                    white_base.paste(rgba, mask=rgba.split()[3])
-                    rgb = white_base
-                else:
-                    rgb = img.convert("RGB")
+            out = BytesIO()
+            img.save(out, format="WEBP", quality=quality, method=6)
+            optimized_bytes = out.getvalue()
 
-                # Kenarlardaki beyaz/yakın-beyaz boşlukları sıkıca kırp (auto-trim)
-                bg = Image.new("RGB", rgb.size, (255, 255, 255))
-                diff = ImageChops.difference(rgb, bg).convert("L")
-                mask = diff.point(lambda px: 255 if px > 18 else 0)
-                bbox = mask.getbbox()
-                if bbox:
-                    rgb = rgb.crop(bbox)
-
-                if max(rgb.size) > max_dimension:
-                    rgb.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
-
-                out = BytesIO()
-                rgb.save(out, format="WEBP", quality=quality, method=6)
-                optimized_bytes = out.getvalue()
-
-                if optimized_bytes:
-                    filename = f"{base_name}.webp"
-                    file_path = os.path.join(UPLOAD_FOLDER, filename)
-                    with open(file_path, "wb") as f:
-                        f.write(optimized_bytes)
-                    return filename, file_path
-            else:
-                img = img.convert("RGBA" if has_alpha else "RGB")
-                if max(img.size) > max_dimension:
-                    img.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
-
-                out = BytesIO()
-                img.save(out, format="WEBP", quality=quality, method=6)
-                optimized_bytes = out.getvalue()
-
-                if optimized_bytes and len(optimized_bytes) < len(raw_bytes):
-                    filename = f"{base_name}.webp"
-                    file_path = os.path.join(UPLOAD_FOLDER, filename)
-                    with open(file_path, "wb") as f:
-                        f.write(optimized_bytes)
-                    return filename, file_path
+        if optimized_bytes and len(optimized_bytes) < len(raw_bytes):
+            filename = f"{base_name}.webp"
+            file_path = os.path.join(UPLOAD_FOLDER, filename)
+            with open(file_path, "wb") as f:
+                f.write(optimized_bytes)
+            return filename, file_path
     except Exception:
         pass
 
@@ -2016,9 +1972,7 @@ def admin_products():
                 cursor.close()
                 return redirect(url_for("admin_products"))
 
-            filename, file_path = save_optimized_image(
-                image, extension, square_canvas=True
-            )
+            filename, file_path = save_optimized_image(image, extension)
 
             try:
                 cursor.execute(
@@ -2123,9 +2077,7 @@ def admin_edit_product(product_id: int):
                     cursor.close()
                     flash("Geçersiz görsel formatı.", "error")
                     return redirect(url_for("admin_edit_product", product_id=product_id))
-                image_filename, new_image_path = save_optimized_image(
-                    image, extension, square_canvas=True
-                )
+                image_filename, new_image_path = save_optimized_image(image, extension)
 
             try:
                 cursor.execute(
@@ -3348,9 +3300,7 @@ def admin_campaigns():
                     flash("Sadece JPG, JPEG, PNG, WEBP veya GIF görselleri yükleyebilirsiniz.", "error")
                     cursor.close()
                     return redirect(url_for("admin_campaigns"))
-                filename, file_path = save_optimized_image(
-                    image, extension, max_dimension=1600
-                )
+                filename, file_path = save_optimized_image(image, extension)
 
             try:
                 cursor.execute(
@@ -3425,9 +3375,7 @@ def admin_edit_campaign(campaign_id: int):
                     cursor.close()
                     flash("Geçersiz görsel formatı.", "error")
                     return redirect(url_for("admin_edit_campaign", campaign_id=campaign_id))
-                image_filename, new_image_path = save_optimized_image(
-                    image, extension, max_dimension=1600
-                )
+                image_filename, new_image_path = save_optimized_image(image, extension)
 
             try:
                 cursor.execute(
