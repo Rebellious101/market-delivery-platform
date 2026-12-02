@@ -110,15 +110,13 @@ def save_optimized_image(
     max_dimension: int = 1200,
     quality: int = 85,
     square_canvas: bool = False,
-    canvas_size: int = 800,
-    padding_ratio: float = 0.08,
 ):
     """
     Yüklenen görseli kalite kaybı olmadan optimize ederek kaydeder.
     - EXIF yönünü düzeltir ve gereksiz metadata'yı temizler.
-    - square_canvas=True ise (ürün görselleri): kenardaki beyaz/şeffaf boşlukları
-      otomatik kırpar, oranı bozmadan canvas_size x canvas_size beyaz kare zemine
-      ortalar ve WebP (quality=85, method=6) olarak kaydeder.
+    - square_canvas=True ise (ürün görselleri): kenarlardaki gereksiz beyaz/şeffaf
+      boşlukları sıkıca kırpar (auto-trim) ve yapay boşluk eklemeden WebP kaydeder;
+      böylece mobil uygulamadaki BoxFit.contain ürünü kartta tam boy gösterir.
     - square_canvas=False ise (kampanya bannerları): yalnızca max_dimension sınırını
       aşan görselleri orantılı küçültür ve daha küçükse WebP kaydeder.
     """
@@ -153,30 +151,19 @@ def save_optimized_image(
                 else:
                     rgb = img.convert("RGB")
 
-                # Kenarlardaki beyaz/yakın-beyaz boşlukları otomatik kırp (auto-trim)
+                # Kenarlardaki beyaz/yakın-beyaz boşlukları sıkıca kırp (auto-trim)
                 bg = Image.new("RGB", rgb.size, (255, 255, 255))
                 diff = ImageChops.difference(rgb, bg).convert("L")
-                mask = diff.point(lambda px: 255 if px > 12 else 0)
+                mask = diff.point(lambda px: 255 if px > 18 else 0)
                 bbox = mask.getbbox()
                 if bbox:
                     rgb = rgb.crop(bbox)
 
-                inner_size = max(1, int(canvas_size * (1 - 2 * padding_ratio)))
-                w, h = rgb.size
-                if w > 0 and h > 0:
-                    scale = min(inner_size / w, inner_size / h, 2.0)
-                    new_w = max(1, int(round(w * scale)))
-                    new_h = max(1, int(round(h * scale)))
-                    if (new_w, new_h) != (w, h):
-                        rgb = rgb.resize((new_w, new_h), Image.Resampling.LANCZOS)
-
-                canvas = Image.new("RGB", (canvas_size, canvas_size), (255, 255, 255))
-                offset_x = (canvas_size - rgb.width) // 2
-                offset_y = (canvas_size - rgb.height) // 2
-                canvas.paste(rgb, (offset_x, offset_y))
+                if max(rgb.size) > max_dimension:
+                    rgb.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
 
                 out = BytesIO()
-                canvas.save(out, format="WEBP", quality=quality, method=6)
+                rgb.save(out, format="WEBP", quality=quality, method=6)
                 optimized_bytes = out.getvalue()
 
                 if optimized_bytes:
