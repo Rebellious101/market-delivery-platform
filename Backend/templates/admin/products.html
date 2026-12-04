@@ -37,7 +37,13 @@
             <h2>Ürünlerini yayına al</h2>
             <p class="muted">Buradan eklenen ürünler MySQL'e kaydedilir ve mobil uygulamanın ürün API'sinde görünür.</p>
         </div>
-        <div class="stat-pill">{{ products|length }} ürün</div>
+        <div class="stat-pill">
+            {% if selected_category_id or selected_subcategory_id or search_query %}
+                {{ products|length }} / {{ total_products_count }} ürün
+            {% else %}
+                {{ total_products_count }} ürün
+            {% endif %}
+        </div>
     </section>
 
     <section class="panel add-product-panel">
@@ -102,13 +108,59 @@
         </form>
     </section>
 
-    <section class="panel">
-        <div class="panel-heading">
+    <section class="panel" id="catalog">
+        <div class="panel-heading" style="flex-wrap: wrap; gap: 12px;">
             <div>
                 <p class="eyebrow">AKTİF KATALOG</p>
                 <h2>Mevcut ürünler</h2>
             </div>
+            <form method="GET" action="{{ url_for('admin_products') }}#catalog" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                {% if selected_category_id %}
+                    <input type="hidden" name="category_id" value="{{ selected_category_id }}">
+                {% endif %}
+                {% if selected_subcategory_id %}
+                    <input type="hidden" name="subcategory_id" value="{{ selected_subcategory_id }}">
+                {% endif %}
+                <input type="text" name="q" value="{{ search_query or '' }}" placeholder="Ürün ara..." style="padding: 8px 12px; border: 1px solid #d5ddd8; border-radius: 10px; min-width: 200px;">
+                <button class="table-action" type="submit">Ara</button>
+                {% if selected_category_id or selected_subcategory_id or search_query %}
+                    <a class="table-action table-action-muted" href="{{ url_for('admin_products') }}#catalog">Temizle</a>
+                {% endif %}
+            </form>
         </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
+            <a href="{{ url_for('admin_products', q=search_query or None) }}#catalog"
+               class="table-action"
+               style="{% if not selected_category_id %}background: #1B6A38; color: #fff; font-weight: 700;{% else %}background: #f2f5f3; color: #2b352f;{% endif %}">
+                Tümü ({{ total_products_count }})
+            </a>
+            {% for cat in categories %}
+                <a href="{{ url_for('admin_products', category_id=cat.id, q=search_query or None) }}#catalog"
+                   class="table-action"
+                   style="{% if selected_category_id == cat.id %}background: #1B6A38; color: #fff; font-weight: 700;{% else %}background: #f2f5f3; color: #2b352f;{% endif %}">
+                    {{ cat.name }} ({{ cat.product_count }})
+                </a>
+            {% endfor %}
+        </div>
+
+        {% if active_subcategories %}
+        <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; padding: 10px 12px; background: #f7faf8; border-radius: 12px; border: 1px solid #e4ece7;">
+            <span class="muted" style="font-size: 12px; align-self: center; margin-right: 4px;">Alt türler:</span>
+            <a href="{{ url_for('admin_products', category_id=selected_category_id, q=search_query or None) }}#catalog"
+               class="table-action"
+               style="font-size: 12px; {% if not selected_subcategory_id %}background: #1B6A38; color: #fff; font-weight: 700;{% else %}background: #fff; color: #2b352f; border: 1px solid #dce4df;{% endif %}">
+                Tümü
+            </a>
+            {% for sub in active_subcategories %}
+                <a href="{{ url_for('admin_products', category_id=selected_category_id, subcategory_id=sub.id, q=search_query or None) }}#catalog"
+                   class="table-action"
+                   style="font-size: 12px; {% if selected_subcategory_id == sub.id %}background: #1B6A38; color: #fff; font-weight: 700;{% else %}background: #fff; color: #2b352f; border: 1px solid #dce4df;{% endif %}">
+                    {{ sub.name }} ({{ sub.product_count }})
+                </a>
+            {% endfor %}
+        </div>
+        {% endif %}
         <div class="product-table-wrap">
             <table class="product-table">
                 <thead>

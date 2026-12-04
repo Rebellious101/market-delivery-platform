@@ -2002,32 +2002,98 @@ def admin_products():
             return redirect(url_for("admin_products"))
 
         try:
+            raw_cat = request.args.get("category_id", "").strip()
+            raw_sub = request.args.get("subcategory_id", "").strip()
+            search_query = request.args.get("q", "").strip()
+            selected_category_id = int(raw_cat) if raw_cat.isdigit() else None
+            selected_subcategory_id = int(raw_sub) if raw_sub.isdigit() else None
+
+            where_clauses = []
+            params = []
+            if selected_category_id is not None:
+                where_clauses.append("p.category_id = %s")
+                params.append(selected_category_id)
+            if selected_subcategory_id is not None:
+                where_clauses.append("p.subcategory_id = %s")
+                params.append(selected_subcategory_id)
+            if search_query:
+                where_clauses.append("(p.name LIKE %s OR p.description LIKE %s)")
+                like = f"%{search_query}%"
+                params.extend([like, like])
+
+            where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+
             cursor.execute(
-                """
+                f"""
                 SELECT p.id, p.name, p.description, p.price, p.image, p.stock,
-                       p.active, p.minimum_order_exempt, c.name AS category,
-                       s.name AS subcategory
+                       p.active, p.minimum_order_exempt, p.category_id, p.subcategory_id,
+                       c.name AS category, s.name AS subcategory
                 FROM products p
                 LEFT JOIN categories c ON c.id = p.category_id
                 LEFT JOIN subcategories s ON s.id = p.subcategory_id
+                {where_sql}
                 ORDER BY p.id DESC
-                """
+                """,
+                tuple(params),
             )
             products = cursor.fetchall()
-            cursor.execute("SELECT id, name FROM categories ORDER BY name")
+
+            cursor.execute(
+                """
+                SELECT c.id, c.name, COUNT(p.id) AS product_count
+                FROM categories c
+                LEFT JOIN products p ON p.category_id = c.id
+                GROUP BY c.id, c.name
+                ORDER BY c.name
+                """
+            )
             categories = cursor.fetchall()
-            cursor.execute("SELECT id, category_id, name FROM subcategories ORDER BY name")
+
+            cursor.execute("SELECT COUNT(*) AS cnt FROM products")
+            total_products_count = (cursor.fetchone() or {}).get("cnt", 0)
+
+            cursor.execute(
+                """
+                SELECT s.id, s.category_id, s.name, COUNT(p.id) AS product_count
+                FROM subcategories s
+                LEFT JOIN products p ON p.subcategory_id = s.id
+                GROUP BY s.id, s.category_id, s.name
+                ORDER BY s.name
+                """
+            )
             subcategories = cursor.fetchall()
+
+            active_subcategories = (
+                [s for s in subcategories if s["category_id"] == selected_category_id]
+                if selected_category_id is not None
+                else []
+            )
+
             return render_template(
                 "admin/products.html",
                 products=products,
                 categories=categories,
                 subcategories=subcategories,
+                active_subcategories=active_subcategories,
+                selected_category_id=selected_category_id,
+                selected_subcategory_id=selected_subcategory_id,
+                search_query=search_query,
+                total_products_count=total_products_count,
             )
         except Exception:
             logger.exception("Ürün listesi getirilirken hata")
             flash("Ürünler listelenirken bir hata oluştu.", "error")
-            return render_template("admin/products.html", products=[], categories=[], subcategories=[])
+            return render_template(
+                "admin/products.html",
+                products=[],
+                categories=[],
+                subcategories=[],
+                active_subcategories=[],
+                selected_category_id=None,
+                selected_subcategory_id=None,
+                search_query="",
+                total_products_count=0,
+            )
         finally:
             cursor.close()
 
