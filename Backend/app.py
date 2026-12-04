@@ -2144,6 +2144,56 @@ def admin_toggle_product(product_id: int):
     return redirect(url_for("admin_products"))
 
 
+@app.post("/admin/products/delete/<int:product_id>")
+@admin_required
+def admin_delete_product(product_id: int):
+    with get_db() as conn:
+        cursor = conn.cursor(dictionary=True)
+        try:
+            cursor.execute(
+                "SELECT id, name, image FROM products WHERE id = %s",
+                (product_id,),
+            )
+            product = cursor.fetchone()
+            if not product:
+                flash("Ürün bulunamadı.", "error")
+                return redirect(url_for("admin_products"))
+
+            cursor.execute("DELETE FROM products WHERE id = %s", (product_id,))
+            conn.commit()
+
+            image_name = product.get("image")
+            if image_name:
+                cursor.execute(
+                    "SELECT COUNT(*) AS cnt FROM products WHERE image = %s",
+                    (image_name,),
+                )
+                row = cursor.fetchone()
+                if not row or (row.get("cnt") or 0) == 0:
+                    image_path = os.path.join(UPLOAD_FOLDER, image_name)
+                    if os.path.exists(image_path):
+                        try:
+                            os.remove(image_path)
+                        except OSError:
+                            logger.warning("Silinen ürünün görseli kaldırılamadı: %s", image_path)
+
+            flash(f"'{product['name']}' veritabanından kalıcı olarak silindi.", "success")
+        except mysql.connector.IntegrityError:
+            conn.rollback()
+            flash(
+                "Bu ürün geçmiş siparişlerde yer aldığı için veritabanından silinemez. "
+                "Bunun yerine 'Pasifleştir' seçeneğini kullanabilirsiniz.",
+                "error",
+            )
+        except Exception:
+            conn.rollback()
+            logger.exception("Ürün silinirken hata")
+            flash("Ürün silinemedi.", "error")
+        finally:
+            cursor.close()
+    return redirect(url_for("admin_products"))
+
+
 @app.route("/admin/categories", methods=["GET", "POST"])
 @admin_required
 def admin_categories():

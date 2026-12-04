@@ -152,6 +152,10 @@
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button class="table-action table-action-muted" type="submit">{% if product.active %}Pasifleştir{% else %}Yayınla{% endif %}</button>
                             </form>
+                            <form method="POST" action="{{ url_for('admin_delete_product', product_id=product.id) }}" onsubmit="return confirm('Bu ürünü veritabanından kalıcı olarak silmek istediğinize emin misiniz?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button class="table-action" type="submit" style="background: #fbe6e4; color: #9b3029;">Sil</button>
+                            </form>
                         </td>
                     </tr>
                     {% else %}
